@@ -89,9 +89,8 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[])
     {
         const auto morphable_model = morphablemodel::load_model(morphablemodel_file);
         const auto blendshapes = morphablemodel::load_blendshapes(blendshapes_file);
-        morphable_model_with_expressions = morphablemodel::MorphableModel(
-            morphable_model.get_shape_model(), blendshapes, morphable_model.get_color_model(), cpp17::nullopt,
-            morphable_model.get_texture_coordinates());
+        morphable_model_with_expressions = morphable_model;
+        morphable_model_with_expressions.set_expression_model(blendshapes);
     }
     const core::LandmarkMapper landmark_mapper(mapper_file);
     const auto edge_topology = morphablemodel::load_edge_topology(edgetopo_file);

@@ -24,7 +24,14 @@
 
 #include "eos/fitting/RenderingParameters.hpp"
 
+#include "cereal/cereal.hpp"
+#include "cereal/types/vector.hpp"
+#include "cereal/archives/binary.hpp"
+
 #include <vector>
+#include <fstream>
+#include <string>
+#include <stdexcept>
 
 namespace eos {
 namespace fitting {
@@ -40,6 +47,57 @@ struct FittingResult
     RenderingParameters rendering_parameters;
     std::vector<float> pca_shape_coefficients;
     std::vector<float> expression_coefficients;
+
+    friend class cereal::access;
+    /**
+     * Serialises this class using cereal.
+     *
+     * @param[in] archive The archive to serialise to (or to serialise from).
+     */
+    template <class Archive>
+    void serialize(Archive& archive)
+    {
+        archive(CEREAL_NVP(rendering_parameters), CEREAL_NVP(pca_shape_coefficients),
+                CEREAL_NVP(expression_coefficients));
+    };
+};
+
+/**
+ * Helper method to load a FittingResult from a cereal::BinaryInputArchive.
+ *
+ * @param[in] filename Filename to load from.
+ * @return The loaded FittingResult.
+ * @throw std::runtime_error When the file given in \c filename fails to be opened.
+ */
+inline FittingResult load_fitting_result(std::string filename)
+{
+    FittingResult fitting_result;
+    std::ifstream file(filename, std::ios::binary);
+    if (!file)
+    {
+        throw std::runtime_error("Error opening given file: " + filename);
+    }
+    cereal::BinaryInputArchive input_archive(file);
+    input_archive(fitting_result);
+    return fitting_result;
+};
+
+/**
+ * Helper method to save a FittingResult as a cereal::BinaryOutputArchive.
+ *
+ * @param[in] fitting_result The fitting result to save.
+ * @param[in] filename Filename to save to.
+ * @throw std::runtime_error When the file given in \c filename fails to be created.
+ */
+inline void save_fitting_result(FittingResult fitting_result, std::string filename)
+{
+    std::ofstream file(filename, std::ios::binary);
+    if (!file)
+    {
+        throw std::runtime_error("Error creating given file: " + filename);
+    }
+    cereal::BinaryOutputArchive output_archive(file);
+    output_archive(fitting_result);
 };
 
 } /* namespace fitting */

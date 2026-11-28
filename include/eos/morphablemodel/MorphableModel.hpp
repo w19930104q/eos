@@ -154,6 +154,26 @@ public:
     }
 
     /**
+     * Set or replace the expression model of this Morphable Model.
+     *
+     * This allows adding an expression model (PcaModel or Blendshapes) to an
+     * existing MorphableModel without reconstructing it, avoiding the risk of
+     * dropping texture coordinates, texture triangle indices, or landmark
+     * definitions.
+     *
+     * @param[in] expression_model The expression model (PcaModel or Blendshapes).
+     */
+    void set_expression_model(ExpressionModel expression_model)
+    {
+        this->expression_model = expression_model;
+    };
+
+    void clear_expression_model()
+    {
+        this->expression_model = cpp17::nullopt;
+    };
+
+    /**
      * Returns the mean of the shape (identity, and expressions, if present) and colour model as a Mesh.
      *
      * If the model contains a separate PCA expression model, the mean of that model is added and the overall
@@ -522,15 +542,15 @@ private:
         {
             archive(CEREAL_NVP(shape_model), CEREAL_NVP(color_model), CEREAL_NVP(expression_model),
                     CEREAL_NVP(landmark_definitions), CEREAL_NVP(texture_coordinates));
-        } else if (version == 4)
+        } else if (version == 4 || version == 5)
         {
             archive(CEREAL_NVP(shape_model), CEREAL_NVP(color_model), CEREAL_NVP(expression_model),
                     CEREAL_NVP(landmark_definitions), CEREAL_NVP(texture_coordinates),
                     CEREAL_NVP(texture_triangle_indices));
         } else
         {
-            throw std::runtime_error("The model file you are trying to load has an unknown version number: " +
-                                     std::to_string(version));
+            throw std::runtime_error("The model file you are trying to load has an unsupported version: " +
+                                     std::to_string(version) + ". The latest supported version is 5.");
         }
     };
 };
@@ -660,6 +680,8 @@ inline core::Mesh sample_to_mesh(
 } /* namespace morphablemodel */
 } /* namespace eos */
 
-CEREAL_CLASS_VERSION(eos::morphablemodel::MorphableModel, 4);
+// Version history: v1=shape+color+texcoords, v2=+expression, v3=+landmarks, v4=+tex_tri, v5=stable contract.
+// When loading older versions, missing fields default to empty/nullopt.
+CEREAL_CLASS_VERSION(eos::morphablemodel::MorphableModel, 5);
 
 #endif /* EOS_MORPHABLEMODEL_HPP */
