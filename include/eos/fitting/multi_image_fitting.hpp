@@ -142,16 +142,21 @@ inline std::pair<std::vector<core::Mesh>, std::vector<fitting::RenderingParamete
 
     MatrixXf blendshapes_as_basis = morphablemodel::to_matrix(blendshapes);
 
+    // Snapshot in/out coefficients to local copies for transactional semantics:
+    // All fitting is done on locals; only committed to output params at the end.
+    std::vector<float> local_shape_coeffs = pca_shape_coefficients;
+    auto local_blendshape_coeffs = blendshape_coefficients;
+
     // Current mesh - either from the given coefficients, or the mean:
-    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
+    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
     vector<VectorXf> current_combined_shapes;
     vector<core::Mesh> current_meshes;
     for (int j = 0; j < num_images; ++j)
     {
         VectorXf current_combined_shape =
             current_pca_shape +
-            blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(blendshape_coefficients[j].data(),
-                                                                     blendshape_coefficients[j].size());
+            blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(local_blendshape_coeffs[j].data(),
+                                                                     local_blendshape_coeffs[j].size());
         current_combined_shapes.push_back(current_combined_shape);
 
         core::Mesh current_mesh = morphablemodel::sample_to_mesh(
@@ -206,15 +211,15 @@ inline std::pair<std::vector<core::Mesh>, std::vector<fitting::RenderingParamete
 
         const Eigen::Matrix<float, 3, 4> affine_from_ortho =
             fitting::get_3x4_affine_camera_matrix(current_rendering_params, image_width[j], image_height[j]);
-        blendshape_coefficients[j] = fitting::fit_blendshapes_to_landmarks_nnls(
+        local_blendshape_coeffs[j] = fitting::fit_blendshapes_to_landmarks_nnls(
             blendshapes, current_pca_shape, affine_from_ortho, image_points[j], vertex_indices[j]);
 
         // Mesh with same PCA coeffs as before, but new expression fit (this is relevant if no initial
         // blendshape coeffs have been given):
         current_combined_shapes[j] =
             current_pca_shape + morphablemodel::to_matrix(blendshapes) *
-                                    Eigen::Map<const Eigen::VectorXf>(blendshape_coefficients[j].data(),
-                                                                      blendshape_coefficients[j].size());
+                                    Eigen::Map<const Eigen::VectorXf>(local_blendshape_coeffs[j].data(),
+                                                                      local_blendshape_coeffs[j].size());
         current_meshes[j] = morphablemodel::sample_to_mesh(
             current_combined_shapes[j], morphable_model.get_color_model().get_mean(),
             morphable_model.get_shape_model().get_triangle_list(),
@@ -296,26 +301,26 @@ inline std::pair<std::vector<core::Mesh>, std::vector<fitting::RenderingParamete
             // Estimate the PCA shape coefficients with the current blendshape coefficients:
             VectorXf current_mean_plus_blendshapes =
                 morphable_model.get_shape_model().get_mean() +
-                blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(blendshape_coefficients[j].data(),
-                                                                         blendshape_coefficients[j].size());
+                blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(local_blendshape_coeffs[j].data(),
+                                                                         local_blendshape_coeffs[j].size());
             mean_plus_blendshapes.push_back(current_mean_plus_blendshapes);
         }
-        pca_shape_coefficients = fitting::fit_shape_to_landmarks_linear_multi(
+        local_shape_coeffs = fitting::fit_shape_to_landmarks_linear_multi(
             morphable_model.get_shape_model(), affine_from_orthos, image_points, vertex_indices,
             mean_plus_blendshapes, lambda, num_shape_coefficients_to_fit);
 
         // Estimate the blendshape coefficients with the current PCA model estimate:
-        current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
+        current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
 
         for (int j = 0; j < num_images; ++j)
         {
-            blendshape_coefficients[j] = fitting::fit_blendshapes_to_landmarks_nnls(
+            local_blendshape_coeffs[j] = fitting::fit_blendshapes_to_landmarks_nnls(
                 blendshapes, current_pca_shape, affine_from_orthos[j], image_points[j], vertex_indices[j]);
 
             current_combined_shapes[j] =
                 current_pca_shape +
-                blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(blendshape_coefficients[j].data(),
-                                                                         blendshape_coefficients[j].size());
+                blendshapes_as_basis * Eigen::Map<const Eigen::VectorXf>(local_blendshape_coeffs[j].data(),
+                                                                         local_blendshape_coeffs[j].size());
             current_meshes[j] = morphablemodel::sample_to_mesh(
                 current_combined_shapes[j], morphable_model.get_color_model().get_mean(),
                 morphable_model.get_shape_model().get_triangle_list(),
@@ -323,6 +328,10 @@ inline std::pair<std::vector<core::Mesh>, std::vector<fitting::RenderingParamete
                 morphable_model.get_texture_coordinates());
         }
     }
+
+    // Commit: only now write back to output parameters after all iterations succeeded.
+    pca_shape_coefficients = std::move(local_shape_coeffs);
+    blendshape_coefficients = std::move(local_blendshape_coeffs);
 
     fitted_image_points = image_points;
     return {current_meshes, rendering_params}; // I think we could also work with a Mat face_instance in this

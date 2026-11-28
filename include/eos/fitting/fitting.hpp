@@ -295,15 +295,20 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
         expression_coefficients.resize(blendshapes.size());
     }*/
 
+    // Snapshot in/out coefficients to local copies for transactional semantics:
+    // All fitting is done on locals; only committed to output params at the end.
+    std::vector<float> local_shape_coeffs = pca_shape_coefficients;
+    std::vector<float> local_expr_coeffs = expression_coefficients;
+
     // Current mesh - either from the given coefficients, or the mean:
-    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
+    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
     assert(morphable_model.has_separate_expression_model()); // Note: We could also just skip the expression fitting in this case.
     // Note we don't check whether the shape and expression model dimensions match.
     // Note: We're calling this in a loop, and morphablemodel::to_matrix(expression_blendshapes) now gets
     // called again in every fitting iteration.
     VectorXf current_combined_shape =
         current_pca_shape +
-        draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
+        draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
     auto current_mesh = morphablemodel::sample_to_mesh(
         current_combined_shape, morphable_model.get_color_model().get_mean(),
         morphable_model.get_shape_model().get_triangle_list(),
@@ -338,13 +343,13 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
 
     const Eigen::Matrix<float, 3, 4> affine_from_ortho =
         fitting::get_3x4_affine_camera_matrix(rendering_params, image_width, image_height);
-    expression_coefficients =
+    local_expr_coeffs =
         fit_expressions(morphable_model.get_expression_model().value(), current_pca_shape, affine_from_ortho,
                         image_points, vertex_indices, lambda_expressions, num_expression_coefficients_to_fit);
 
     // Mesh with same PCA coeffs as before, but new expression fit (this is relevant if no initial blendshape coeffs have been given):
     current_combined_shape = current_pca_shape + draw_sample(morphable_model.get_expression_model().value(),
-                                                             expression_coefficients);
+                                                             local_expr_coeffs);
     current_mesh = morphablemodel::sample_to_mesh(
         current_combined_shape, morphable_model.get_color_model().get_mean(),
         morphable_model.get_shape_model().get_triangle_list(),
@@ -416,26 +421,30 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
         // Estimate the PCA shape coefficients with the current blendshape coefficients:
         const VectorXf mean_plus_expressions =
             morphable_model.get_shape_model().get_mean() +
-            draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
-        pca_shape_coefficients = fitting::fit_shape_to_landmarks_linear(
+            draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
+        local_shape_coeffs = fitting::fit_shape_to_landmarks_linear(
             morphable_model.get_shape_model(), affine_from_ortho, image_points, vertex_indices,
             mean_plus_expressions, lambda_identity, num_shape_coefficients_to_fit);
 
         // Estimate the blendshape coefficients with the current PCA model estimate:
-        current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
-        expression_coefficients = fit_expressions(
+        current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
+        local_expr_coeffs = fit_expressions(
             morphable_model.get_expression_model().value(), current_pca_shape, affine_from_ortho,
             image_points, vertex_indices, lambda_expressions, num_expression_coefficients_to_fit);
 
         current_combined_shape =
             current_pca_shape +
-            draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
+            draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
         current_mesh = morphablemodel::sample_to_mesh(
             current_combined_shape, morphable_model.get_color_model().get_mean(),
             morphable_model.get_shape_model().get_triangle_list(),
             morphable_model.get_color_model().get_triangle_list(), morphable_model.get_texture_coordinates(),
             morphable_model.get_texture_triangle_indices());
     }
+
+    // Commit: only now write back to output parameters after all iterations succeeded.
+    pca_shape_coefficients = std::move(local_shape_coeffs);
+    expression_coefficients = std::move(local_expr_coeffs);
 
     fitted_image_points = image_points;
     return {current_mesh, rendering_params}; // I think we could also work with a VectorXf face_instance in
@@ -577,15 +586,20 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
         expression_coefficients.resize(blendshapes.size());
     }*/
 
+    // Snapshot in/out coefficients to local copies for transactional semantics:
+    // All fitting is done on locals; only committed to output params at the end.
+    std::vector<float> local_shape_coeffs = pca_shape_coefficients;
+    std::vector<float> local_expr_coeffs = expression_coefficients;
+
     // Current mesh - either from the given coefficients, or the mean:
-    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
+    VectorXf current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
     assert(morphable_model.has_separate_expression_model()); // Note: We could also just skip the expression fitting in this case.
     // Note we don't check whether the shape and expression model dimensions match.
     // Note: We're calling this in a loop, and morphablemodel::to_matrix(expression_blendshapes) now gets
     // called again in every fitting iteration.
     VectorXf current_combined_shape =
         current_pca_shape +
-        draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
+        draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
     auto current_mesh = morphablemodel::sample_to_mesh(
         current_combined_shape, morphable_model.get_color_model().get_mean(),
         morphable_model.get_shape_model().get_triangle_list(),
@@ -611,13 +625,13 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
 
     const Eigen::Matrix<float, 3, 4> affine_from_ortho =
         fitting::get_3x4_affine_camera_matrix(rendering_params, image_width, image_height);
-    expression_coefficients =
+    local_expr_coeffs =
         fit_expressions(morphable_model.get_expression_model().value(), current_pca_shape, affine_from_ortho,
                         image_points, vertex_indices, lambda_expressions, num_expression_coefficients_to_fit);
 
     // Mesh with same PCA coeffs as before, but new expression fit (this is relevant if no initial blendshape coeffs have been given):
     current_combined_shape = current_pca_shape + draw_sample(morphable_model.get_expression_model().value(),
-                                                             expression_coefficients);
+                                                             local_expr_coeffs);
     current_mesh = morphablemodel::sample_to_mesh(
         current_combined_shape, morphable_model.get_color_model().get_mean(),
         morphable_model.get_shape_model().get_triangle_list(),
@@ -645,26 +659,30 @@ inline std::pair<core::Mesh, fitting::RenderingParameters> fit_shape_and_pose(
         // Estimate the PCA shape coefficients with the current blendshape coefficients:
         const VectorXf mean_plus_expressions =
             morphable_model.get_shape_model().get_mean() +
-            draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
-        pca_shape_coefficients = fitting::fit_shape_to_landmarks_linear(
+            draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
+        local_shape_coeffs = fitting::fit_shape_to_landmarks_linear(
             morphable_model.get_shape_model(), affine_from_ortho, image_points, vertex_indices,
             mean_plus_expressions, lambda_identity, num_shape_coefficients_to_fit);
 
         // Estimate the blendshape coefficients with the current PCA model estimate:
-        current_pca_shape = morphable_model.get_shape_model().draw_sample(pca_shape_coefficients);
-        expression_coefficients = fit_expressions(
+        current_pca_shape = morphable_model.get_shape_model().draw_sample(local_shape_coeffs);
+        local_expr_coeffs = fit_expressions(
             morphable_model.get_expression_model().value(), current_pca_shape, affine_from_ortho,
             image_points, vertex_indices, lambda_expressions, num_expression_coefficients_to_fit);
 
         current_combined_shape =
             current_pca_shape +
-            draw_sample(morphable_model.get_expression_model().value(), expression_coefficients);
+            draw_sample(morphable_model.get_expression_model().value(), local_expr_coeffs);
         current_mesh = morphablemodel::sample_to_mesh(
             current_combined_shape, morphable_model.get_color_model().get_mean(),
             morphable_model.get_shape_model().get_triangle_list(),
             morphable_model.get_color_model().get_triangle_list(), morphable_model.get_texture_coordinates(),
             morphable_model.get_texture_triangle_indices());
     }
+
+    // Commit: only now write back to output parameters after all iterations succeeded.
+    pca_shape_coefficients = std::move(local_shape_coeffs);
+    expression_coefficients = std::move(local_expr_coeffs);
 
     fitted_image_points = image_points;
     return {current_mesh, rendering_params}; // I think we could also work with a VectorXf face_instance in
